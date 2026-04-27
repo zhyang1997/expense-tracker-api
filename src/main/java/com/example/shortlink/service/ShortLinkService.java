@@ -118,6 +118,7 @@ public class ShortLinkService {
                 .createdAt(shortLink.getCreatedAt())
                 .expiresAt(shortLink.getExpiresAt())
                 .visitCount(shortLink.getVisitCount())
+                .expired(shortLink.isExpired())
                 .build();
     }
 }

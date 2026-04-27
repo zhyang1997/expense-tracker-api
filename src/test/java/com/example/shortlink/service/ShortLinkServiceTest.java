@@ -2,6 +2,7 @@ package com.example.shortlink.service;
 
 import com.example.shortlink.dto.CreateShortLinkRequest;
 import com.example.shortlink.dto.ShortLinkResponse;
+import com.example.shortlink.entity.ShortLink;
 import com.example.shortlink.exception.ShortCodeAlreadyExistsException;
 import com.example.shortlink.exception.ShortLinkExpiredException;
 import com.example.shortlink.exception.ShortLinkNotFoundException;
@@ -39,6 +40,7 @@ class ShortLinkServiceTest {
         assertEquals(6, response.getShortCode().length());
         assertEquals("https://example.com", response.getOriginalUrl());
         assertEquals(0, response.getVisitCount());
+        assertFalse(response.isExpired());
         assertNotNull(response.getCreatedAt());
         assertNotNull(response.getExpiresAt());
     }
@@ -99,11 +101,27 @@ class ShortLinkServiceTest {
 
         assertEquals("testlink", response.getShortCode());
         assertEquals("https://example.com", response.getOriginalUrl());
+        assertFalse(response.isExpired());
     }
 
     @Test
     void getShortLinkInfo_WithNonExistingCode_ShouldThrowException() {
         assertThrows(ShortLinkNotFoundException.class, () -> service.getShortLinkInfo("nonexistent"));
+    }
+
+    @Test
+    void getShortLinkInfo_WithExpiredLink_ShouldReturnExpiredTrue() {
+        CreateShortLinkRequest request = CreateShortLinkRequest.builder()
+                .url("https://example.com")
+                .shortCode("expiredinfo")
+                .expiryDays(-1)
+                .build();
+        service.createShortLink(request);
+
+        ShortLinkResponse response = service.getShortLinkInfo("expiredinfo");
+
+        assertEquals("expiredinfo", response.getShortCode());
+        assertTrue(response.isExpired());
     }
 
     @Test
@@ -136,5 +154,105 @@ class ShortLinkServiceTest {
         service.createShortLink(request);
 
         assertThrows(ShortLinkExpiredException.class, () -> service.getOriginalUrlAndIncrementVisit("expired"));
+    }
+
+    @Test
+    void getOriginalUrlAndIncrementVisit_WithExpiredLink_ShouldNotIncrementVisitCount() {
+        CreateShortLinkRequest request = CreateShortLinkRequest.builder()
+                .url("https://example.com")
+                .shortCode("noincrement")
+                .expiryDays(-1)
+                .build();
+        service.createShortLink(request);
+
+        ShortLinkResponse infoBefore = service.getShortLinkInfo("noincrement");
+        assertEquals(0, infoBefore.getVisitCount());
+
+        assertThrows(ShortLinkExpiredException.class, () -> service.getOriginalUrlAndIncrementVisit("noincrement"));
+
+        ShortLinkResponse infoAfter = service.getShortLinkInfo("noincrement");
+        assertEquals(0, infoAfter.getVisitCount());
+    }
+
+    @Test
+    void getOriginalUrlAndIncrementVisit_WithNonExistingCode_ShouldThrowNotFoundException() {
+        assertThrows(ShortLinkNotFoundException.class, () -> service.getOriginalUrlAndIncrementVisit("nonexistent"));
+    }
+
+    @Test
+    void createShortLink_WithHttpUrl_ShouldSucceed() {
+        CreateShortLinkRequest request = CreateShortLinkRequest.builder()
+                .url("http://example.com")
+                .build();
+
+        ShortLinkResponse response = service.createShortLink(request);
+
+        assertNotNull(response.getShortCode());
+        assertEquals("http://example.com", response.getOriginalUrl());
+    }
+
+    @Test
+    void createShortLink_WithShortCodeHavingWhitespace_ShouldTrimAndUse() {
+        CreateShortLinkRequest request = CreateShortLinkRequest.builder()
+                .url("https://example.com")
+                .shortCode("  mylink  ")
+                .build();
+
+        ShortLinkResponse response = service.createShortLink(request);
+
+        assertEquals("mylink", response.getShortCode());
+    }
+
+    @Test
+    void createShortLink_WithZeroExpiryDays_ShouldExpireImmediately() {
+        CreateShortLinkRequest request = CreateShortLinkRequest.builder()
+                .url("https://example.com")
+                .shortCode("zeroexpiry")
+                .expiryDays(0)
+                .build();
+
+        ShortLinkResponse response = service.createShortLink(request);
+
+        assertNotNull(response);
+        assertTrue(response.getExpiresAt().isBefore(LocalDateTime.now().plusMinutes(1)));
+    }
+
+    @Test
+    void shortLinkEntity_IsExpired_ShouldReturnCorrectValue() {
+        ShortLink activeLink = ShortLink.builder()
+                .shortCode("active")
+                .originalUrl("https://example.com")
+                .createdAt(LocalDateTime.now())
+                .expiresAt(LocalDateTime.now().plusDays(1))
+                .visitCount(0)
+                .build();
+
+        ShortLink expiredLink = ShortLink.builder()
+                .shortCode("expired")
+                .originalUrl("https://example.com")
+                .createdAt(LocalDateTime.now().minusDays(2))
+                .expiresAt(LocalDateTime.now().minusDays(1))
+                .visitCount(0)
+                .build();
+
+        assertFalse(activeLink.isExpired());
+        assertTrue(expiredLink.isExpired());
+    }
+
+    @Test
+    void shortLinkEntity_IncrementVisitCount_ShouldIncreaseByOne() {
+        ShortLink link = ShortLink.builder()
+                .shortCode("test")
+                .originalUrl("https://example.com")
+                .createdAt(LocalDateTime.now())
+                .expiresAt(LocalDateTime.now().plusDays(1))
+                .visitCount(0)
+                .build();
+
+        assertEquals(0, link.getVisitCount());
+        link.incrementVisitCount();
+        assertEquals(1, link.getVisitCount());
+        link.incrementVisitCount();
+        assertEquals(2, link.getVisitCount());
     }
 }
