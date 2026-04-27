@@ -18,4 +18,5 @@ public class ShortLinkResponse {
     private LocalDateTime createdAt;
     private LocalDateTime expiresAt;
     private int visitCount;
+    private boolean expired;
 }
